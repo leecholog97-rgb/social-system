@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>통합사회 세트 구성 시스템</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Pretendard:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --sidebar-bg: #1e293b; --main-bg: #f8fafc; --card-bg: #ffffff;
+            --text-color: #1e293b; --border-color: #e2e8f0; --primary: #4f46e5;
+            --rare-bg: #ffff00; --rare-text: #000000;
+        }
+        [data-theme='dark'] {
+            --sidebar-bg: #0f172a; --main-bg: #0f172a; --card-bg: #1e293b;
+            --text-color: #f1f5f9; --border-color: #334155; --primary: #818cf8;
+            --rare-bg: #a16207; --rare-text: #ffffff;
+        }
+        body { font-family: 'Pretendard', sans-serif; margin: 0; display: flex; height: 100vh; background-color: var(--main-bg); color: var(--text-color); overflow: hidden; }
+        #sidebar { width: 220px; background-color: var(--sidebar-bg); color: #fff; display: flex; flex-direction: column; padding: 20px; flex-shrink: 0; }
+        .nav-item { padding: 12px 16px; margin: 4px 0; border-radius: 8px; cursor: pointer; font-weight: 600; }
+        .nav-item.active { background: var(--primary); }
+        #main-content { flex: 1; padding: 25px; overflow-y: auto; display: flex; flex-direction: column; }
+        .tab-content { display: none; }
+        .tab-content.active { display: block; }
+        .controls-row { display: flex; align-items: center; gap: 10px; margin-bottom: 15px; }
+        .input-round { padding: 6px; width: 60px; border: 1px solid var(--border-color); border-radius: 6px; text-align: center; }
+        .btn { padding: 8px 15px; border-radius: 6px; border: none; cursor: pointer; font-weight: bold; font-size: 13px; }
+        .btn-generate { background: var(--primary); color: white; }
+        .btn-edit { background: #64748b; color: white; }
+        .btn-excel { background: #10b981; color: white; }
+
+        /* 13회차 최적화 스타일 */
+        .table-wrapper { overflow-x: auto; border: 1px solid var(--border-color); border-radius: 12px; background: var(--card-bg); }
+        table { border-collapse: collapse; font-size: 13px; width: 100%; table-layout: fixed; }
+        th, td { border: 1px solid var(--border-color); padding: 10px 5px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        th { background: rgba(0,0,0,0.05); font-weight: 700; }
+        .col-header { width: 130px; min-width: 130px; }
+        .col-round { width: 90px; min-width: 90px; } /* 13회차 출력을 위해 너비 조정 */
+        .sticky-col { position: sticky; left: 0; background: #f1f5f9; z-index: 5; font-weight: bold; border-right: 2px solid var(--border-color); }
+        [data-theme='dark'] .sticky-col { background: #334155; }
+        .rare { background-color: var(--rare-bg); color: var(--rare-text); font-weight: bold; padding: 2px 4px; border-radius: 3px; }
+        .stats-table { width: 100%; table-layout: auto; }
+        .stats-table th { background: var(--primary); color: white; }
+    </style>
+</head>
+<body>
+<nav id="sidebar">
+    <h2 style="font-size: 1rem; margin-bottom: 25px;">통합사회 세트 구성</h2>
+    <div class="nav-item active" onclick="showTab('all-rounds', this)">전 회차</div>
+    <div class="nav-item" onclick="showTab('stats', this)">통계</div>
+    <div class="nav-item" onclick="showTab('settings', this)">설정</div>
+</nav>
+
+<main id="main-content">
+    <div id="all-rounds" class="tab-content active">
+        <div class="controls-row">
+            <h2 style="margin:0;">전 회차 결과</h2>
+            <input type="number" id="roundCount" class="input-round" value="34">
+            <button class="btn btn-generate" onclick="generateData()">신규 생성</button>
+            <button class="btn btn-edit" id="editBtn" onclick="toggleEditMode()">수정 모드 시작</button>
+            <button class="btn btn-excel" onclick="exportToExcel()">엑셀 다운로드</button>
+        </div>
+        <div class="table-wrapper" id="mainTableContainer"></div>
+    </div>
+
+    <div id="stats" class="tab-content">
+        <h2>주제별 상세 통계</h2>
+        <div class="table-wrapper"><table class="stats-table"><thead><tr><th>그룹</th><th>주제 A</th><th>주제 B</th><th>주제 C</th><th>합계</th></tr></thead><tbody id="statsTableBody"></tbody></table></div>
+    </div>
+</main>
+
+<script>
+    let examData = []; let isEditMode = false;
+    const groupNames = {
+        1: { A: "행복의 기준", B: "행복한 삶의 조건" },
+        2: { A: "기후 변화", B: "환경 문제" },
+        3: { A: "산업화/도시화", B: "산업화/도시화 문제점" },
+        4: { A: "인권 확장의 역사", B: "현대 사회의 인권" },
+        5: { A: "청소년 노동권", B: "세계 인권 문제" },
+        6: { A: "기본권의 유형", B: "헌법 기관" },
+        7: { A: "교정적 정의", B: "자유주의/공동체주의" },
+        8: { A: "자본주의의 역사", B: "경제 체제" },
+        9: { A: "합리적 선택", B: "시장 실패", C: "시장 참여자" },
+        10: { A: "자산 관리", B: "생애 주기", C: "거시 경제" },
+        11: { A: "세계화", B: "세계화 문제점" },
+        12: { A: "통일", B: "역사 갈등" },
+        13: { A: "역사 문항 추가", B: "윤리 문항 추가", C: "정법 문항 추가" },
+        14: { A: "통합적 관점", B: "다문화 정책", C: "지형", D: "교통 통신 발달", E: "교통 통신 발달 문제점", F: "사회 불평등", G: "공간 불평등" }
+    };
+
+    function showTab(tabId, el) {
+        document.querySelectorAll('.tab-content').forEach(tab => tab.classList.remove('active'));
+        document.querySelectorAll('.nav-item').forEach(nav => nav.classList.remove('active'));
+        document.getElementById(tabId).classList.add('active');
+        el.classList.add('active');
+        if(tabId === 'stats') updateStatsTable();
+    }
+
+    // 가이드라인 확률을 적용한 생성 로직 
+    function generateData() {
+        const total = parseInt(document.getElementById('roundCount').value);
+        examData = [];
+        for (let r = 1; r <= total; r++) {
+            let row = { round: r };
+            for (let g = 1; g <= 13; g++) {
+                let pool = [];
+                if ([1,3,11].includes(g)) pool = Array(9).fill('A').concat('B');
+                else if (g === 2) pool = Array(7).fill('B').concat(Array(3).fill('A'));
+                else if ([5,7].includes(g)) pool = Array(4).fill('A').concat('B');
+                else if ([4,6,8,12].includes(g)) pool = ['A','B'];
+                else if (g === 9) pool = Array(17).fill('A').concat(Array(2).fill('B'), 'C'); // 85:10:5
+                else if (g === 10) pool = Array(17).fill('A').concat('B', Array(2).fill('C')); // 85:5:10
+                else if (g === 13) pool = ['A','A', ...Array(15).fill('B'), ...Array(17).fill('C')]; // 가이드라인 수량 반영
+                row[`g${g}`] = pool[Math.floor(Math.random() * pool.length)];
+            }
+            // 그룹 14 임시 생성 로직
+            row.g14s1 = ['A','B','C','D','E','F','G'][Math.floor(Math.random()*7)];
+            row.g14s2 = ['A','B','C','D','E','F','G'][Math.floor(Math.random()*7)];
+            examData.push(row);
+        }
+        renderMainTableHorizontal();
+    }
+
+    function renderMainTableHorizontal() {
+        if(examData.length === 0) return;
+        let html = `<table><thead><tr><th class="sticky-col col-header">그룹 / 회차</th>`;
+        examData.forEach(r => html += `<th class="col-round">${r.round}회</th>`);
+        html += `</tr></thead><tbody>`;
+        for(let g=1; g<=13; g++) {
+            html += `<tr><td class="sticky-col">${g}그룹</td>`;
+            examData.forEach((row, idx) => html += `<td>${renderCell(idx, `g${g}`, row[`g${g}`], g)}</td>`);
+            html += `</tr>`;
+        }
+        for(let s=1; s<=2; s++) {
+            html += `<tr><td class="sticky-col">14그룹(${s})</td>`;
+            examData.forEach((row, idx) => html += `<td>${renderCell(idx, `g14s${s}`, row[`g14s${s}`], 14)}</td>`);
+            html += `</tr>`;
+        }
+        html += `</tbody></table>`;
+        document.getElementById('mainTableContainer').innerHTML = html;
+    }
+
+    function renderCell(rowIdx, key, val, groupId) {
+        if (!isEditMode) return `<span class="${val !== 'A' ? 'rare' : ''}">${groupNames[groupId][val] || val}</span>`;
+        let options = "";
+        for (let code in groupNames[groupId]) options += `<option value="${code}" ${code === val ? 'selected' : ''}>${groupNames[groupId][code]}</option>`;
+        return `<select onchange="examData[${rowIdx}]['${key}']=this.value">${options}</select>`;
+    }
+
+    function toggleEditMode() {
+        if(examData.length === 0) return;
+        isEditMode = !isEditMode;
+        document.getElementById('editBtn').innerText = isEditMode ? "수정 완료" : "수정 모드 시작";
+        renderMainTableHorizontal();
+    }
+
+    function updateStatsTable() {
+        const tbody = document.getElementById('statsTableBody');
+        tbody.innerHTML = '';
+        for (let g = 1; g <= 14; g++) {
+            const counts = { A: 0, B: 0, C: 0 };
+            examData.forEach(r => { if(g <= 13) counts[r[`g${g}`]]++; else { counts[r.g14s1]++; counts[r.g14s2]++; } });
+            const tr = document.createElement('tr');
+            tr.innerHTML = `<td>그룹 ${g}</td><td>${groupNames[g]['A']} (${counts.A})</td><td>${groupNames[g]['B'] ? groupNames[g]['B']+' ('+counts.B+')' : '-'}</td><td>${groupNames[g]['C'] ? groupNames[g]['C']+' ('+counts.C+')' : '-'}</td><td>${counts.A+counts.B+counts.C}</td>`;
+            tbody.appendChild(tr);
+        }
+    }
+
+    function exportToExcel() {
+        if(examData.length === 0) return;
+        const wb = XLSX.utils.book_new();
+        const ws_data = [["그룹 / 회차", ...examData.map(r => r.round + "회")]];
+        for(let g=1; g<=13; g++) {
+            const row = [`그룹 ${g}`]; examData.forEach(r => row.push(groupNames[g][r[`g${g}`]]));
+            ws_data.push(row);
+        }
+        for(let s=1; s<=2; s++) {
+            const row = [`그룹 14(${s})`]; examData.forEach(r => row.push(groupNames[14][r[`g14s${s}`]]));
+            ws_data.push(row);
+        }
+        const ws = XLSX.utils.aoa_to_sheet(ws_data);
+        XLSX.utils.book_append_sheet(wb, ws, "구성표");
+        XLSX.writeFile(wb, `통합사회_세트구성.xlsx`);
+    }
+</script>
+</body>
+</html>
